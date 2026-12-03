@@ -32,6 +32,11 @@ function(instance, properties, context) {
   var fieldVehLoc           = properties.field_veh_loc;
   var fieldVehIsArchived    = properties.field_veh_is_archived;
   var fieldVehNumInterne    = properties.field_num_interne;
+  var fieldIndispoVeh       = properties.field_entretien_veh_vehicule;
+  var fieldIndispoDebut     = properties.field_entretien_veh_date_debut;
+  var fieldIndispoFin       = properties.field_entretien_veh_date_fin;
+  var fieldIndispoEstDispo  = properties.field_entretien_veh_est_dispo;
+  var fieldIndispoIntitule  = properties.field_entretien_veh_intitule;
   var fieldPlaAtelierType   = properties.field_pla_atelier_type;
   var fieldPlaAtelierCha    = properties.field_pla_atelier_cha;
   var fieldPlaAtelierCom    = properties.field_pla_atelier_commentaire;
@@ -66,6 +71,8 @@ function(instance, properties, context) {
   } finally {
     instance.data.isUpdating = false;
   }
+  // Réajuste la hauteur à l'arrivée des données (Bubble a pu la réécrire entre-temps)
+  if (instance.data.fitHeight) { requestAnimationFrame(instance.data.fitHeight); }
 
   // ============================================================
   // HELPERS
@@ -105,6 +112,103 @@ function(instance, properties, context) {
   }
 
   // ============================================================
+  // INDISPONIBILITÉS VÉHICULES
+  // ============================================================
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function fmtHeure(d) { return pad2(d.getHours()) + 'h' + (d.getMinutes() ? pad2(d.getMinutes()) : ''); }
+
+  // periodes : [{ name, debut, fin, dispo, titre }] → { nom véhicule : { full, label, titre, info } } pour le jour affiché
+  //   full, label, titre : indisponibilité (heures, intitulés) ; info : interventions sur un véhicule disponible
+  function buildIndispoMap(periodes, day) {
+    var map = {};
+    if (!day) return map;
+    var dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+    var dayEnd   = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+    function isToday(p) { return p.start < dayEnd && p.end > dayStart; }
+    function byStart(a, b) { return a.start < b.start ? -1 : (a.start > b.start ? 1 : 0); }
+    function heure(ts) { return fmtHeure(new Date(ts)); }
+    // Heures d'une intervention sur véhicule disponible ('' si elle couvre toute la journée)
+    function heuresDispo(p) {
+      if (p.instant) return heure(p.start);
+      var commence = p.start > dayStart, finit = p.end < dayEnd;
+      if (commence && finit) return heure(p.start) + ' à ' + heure(p.end);
+      if (commence) return 'dès ' + heure(p.start);
+      return finit ? 'jusqu’à ' + heure(p.end) : '';
+    }
+
+    var byVeh = {};
+    periodes.forEach(function(p) {
+      if (!p.name || (!p.debut && !p.fin)) return;
+      var start = p.debut ? p.debut.getTime() : -Infinity;
+      var end   = Infinity;
+      var dateOnly = false;
+      if (p.fin) {
+        // Fin à 00:00 = heure non renseignée → la journée de fin est comprise en entier
+        dateOnly = p.fin.getHours() === 0 && p.fin.getMinutes() === 0;
+        end = dateOnly
+          ? new Date(p.fin.getFullYear(), p.fin.getMonth(), p.fin.getDate() + 1).getTime()
+          : p.fin.getTime();
+      }
+      // Début = fin (à l'heure près) : intervention ponctuelle, affichée quand même
+      var instant = end === start;
+      if (end < start) return;
+      var veh = byVeh[p.name] = byVeh[p.name] || { indispo: [], dispo: [] };
+      (p.dispo ? veh.dispo : veh.indispo).push({ start: start, end: end, fin: p.fin, dateOnly: dateOnly, instant: instant, titre: p.titre });
+    });
+
+    Object.keys(byVeh).forEach(function(name) {
+      var entry = { full: false, label: '', titre: '', info: [] };
+
+      // Véhicule disponible : seul l'intitulé compte (sans intitulé → rien)
+      byVeh[name].dispo.filter(isToday).sort(byStart).forEach(function(p) {
+        if (!p.titre) return;
+        var h = heuresDispo(p);
+        entry.info.push((h ? h + ' · ' : '') + p.titre);
+      });
+
+      var indispo = byVeh[name].indispo.sort(byStart);
+      entry.titre = indispo.filter(isToday).map(function(p) { return p.titre; })
+        .filter(function(t, i, arr) { return t && arr.indexOf(t) === i; }).join(' · ');
+
+      // Fusion des périodes qui se chevauchent ou se suivent
+      var merged = [];
+      indispo.forEach(function(p) {
+        var last = merged[merged.length - 1];
+        if (!last || p.start > last.end) {
+          merged.push({ start: p.start, end: p.end, fin: p.fin, dateOnly: p.dateOnly, instant: p.instant });
+          return;
+        }
+        if (p.end > last.end) { last.end = p.end; last.fin = p.fin; last.dateOnly = p.dateOnly; last.instant = false; }
+      });
+      var today = merged.filter(isToday);
+
+      if (today.length) {
+        var first = today[0];
+        if (first.start <= dayStart && first.end >= dayEnd) {
+          entry.full = true;
+          entry.label = 'indispo';
+          if (first.fin) {
+            entry.label = 'indispo jusqu’au ' + pad2(first.fin.getDate()) + '/' + pad2(first.fin.getMonth() + 1)
+              + (first.dateOnly ? '' : ' ' + fmtHeure(first.fin));
+          }
+        } else if (today.length === 1 && first.start <= dayStart) {
+          entry.label = 'dispo dès ' + heure(first.end);
+        } else if (today.length === 1 && first.end >= dayEnd) {
+          entry.label = 'dispo jusqu’à ' + heure(first.start);
+        } else {
+          entry.label = 'indispo ' + today.map(function(p) {
+            if (p.instant) return 'à ' + heure(p.start);
+            return 'de ' + (p.start <= dayStart ? '00h' : heure(p.start)) + ' à '
+              + (p.end >= dayEnd ? '24h' : heure(p.end));
+          }).join(' et ');
+        }
+      }
+      if (entry.label || entry.info.length) map[name] = entry;
+    });
+    return map;
+  }
+
+  // ============================================================
   // CORE UPDATE
   // Principe : on laisse propager NotReadyError naturellement.
   // Bubble re-déclenche update.js quand les données sont prêtes.
@@ -121,7 +225,7 @@ function(instance, properties, context) {
     var userItems    = readList(props.table_user);
     var sttItems     = readList(props.table_stt);
     var vehItems     = readList(props.table_veh);
-    var vehIndispo   = readList(props.liste_veh_indispo);
+    var vehIndispo   = readList(props.table_entretien_veh);
     var chJour                    = readList(props.table_ch_jour);
     var atelierPlaItems           = readList(props.table_pla_atelier);
     var atelierTypeItems          = readList(props.table_type_atelier);
@@ -145,7 +249,20 @@ function(instance, properties, context) {
     hash += '|u:' + userItems.map(function(u) { return getField(u, fieldUserName) || ''; }).join(',');
     hash += '|s:' + sttItems.map(function(s) { return getField(s, fieldSttName) || ''; }).join(',');
     hash += '|v:' + vehItems.map(function(v) { return getField(v, fieldVehName) || ''; }).join(',');
-    hash += '|vi:' + vehIndispo.map(function(v) { return v.get('_id'); }).join(',');
+    // Périodes d'indisponibilité (table planning_entretien_vehicule)
+    var indispoPeriodes = vehIndispo.map(function(r) {
+      var veh = fieldIndispoVeh ? r.get(fieldIndispoVeh) : null;
+      return {
+        name:  veh && typeof veh.get === 'function' ? getField(veh, fieldVehName) : null,
+        debut: fieldIndispoDebut ? r.get(fieldIndispoDebut) : null,
+        fin:   fieldIndispoFin   ? r.get(fieldIndispoFin)   : null,
+        dispo: fieldIndispoEstDispo ? r.get(fieldIndispoEstDispo) === true : false,
+        titre: getField(r, fieldIndispoIntitule)
+      };
+    });
+    hash += '|vi:' + indispoPeriodes.map(function(p) {
+      return p.name + ':' + (p.debut ? p.debut.getTime() : '') + ':' + (p.fin ? p.fin.getTime() : '') + ':' + (p.dispo ? '1' : '0') + ':' + (p.titre || '');
+    }).join(',');
     hash += '|abs:' + absenceItems.length;
     // Lit un champ qui peut être un option set (display), un objet Bubble (_id) ou un texte
     function readAbsField(r, field, preferId) {
@@ -284,12 +401,6 @@ function(instance, properties, context) {
     sttItems.forEach(function(s) {
       var name = getField(s, fieldSttName);
       if (name) { allStt.push(name); resourceMap[name] = { obj: s, type: 'contact' }; }
-    });
-
-    var indispoNames = {};
-    vehIndispo.forEach(function(v) {
-      var name = getField(v, fieldVehName);
-      if (name) indispoNames[name] = true;
     });
 
     var allVehicules = [];
@@ -515,7 +626,7 @@ function(instance, properties, context) {
     instance.data.chSearchResults  = chantierList;
     if (instance.data.pickerRenderList) instance.data.pickerRenderList();
     instance.data.resourceMap      = resourceMap;
-    instance.data.indispoVehicules = indispoNames;
+    instance.data.indispoVehicules = buildIndispoMap(indispoPeriodes, st.date);
     instance.data.chantierDebutMap = chantierDebutMap;
 
     // ----------------------------------------------------------
@@ -760,12 +871,16 @@ function(instance, properties, context) {
     st.absences = absences;
     st.absInfo  = absInfo;
     st.isOff   = instance.data.isOff;
-    // Fusionner avec les IDs générés localement (pour ne pas perdre un ID créé avant la synchro BDD)
-    var existingAbsRowIds = instance.data.absenceRowIdMap || {};
-    Object.keys(existingAbsRowIds).forEach(function(m) {
-      if (!absenceRowIdMap[m]) absenceRowIdMap[m] = existingAbsRowIds[m];
-    });
+    // Conserver les IDs d'absence générés localement, pas encore en BDD, uniquement pour leur jour
+    var absDay = st.date ? st.date.getTime() : 0;
+    if (instance.data.absenceRowIdDay === absDay) {
+      var existingAbsRowIds = instance.data.absenceRowIdMap || {};
+      Object.keys(existingAbsRowIds).forEach(function(m) {
+        if (!absenceRowIdMap[m] && !prevDbRowIds[existingAbsRowIds[m]]) absenceRowIdMap[m] = existingAbsRowIds[m];
+      });
+    }
     instance.data.absenceRowIdMap = absenceRowIdMap;
+    instance.data.absenceRowIdDay = absDay;
 
     // ----------------------------------------------------------
     // MAP conducteur → véhicules (highlight drag)

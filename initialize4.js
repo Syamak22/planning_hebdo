@@ -541,9 +541,9 @@ function(instance, context) {
       if (!vehs.length) { listEl.innerHTML = '<div style="padding:10px;font-size:11px;color:#94A3B8;text-align:center;">Aucun véhicule disponible</div>'; return; }
       listEl.innerHTML = vehs.map(function(name) {
         var isCurrent = name === currentVeh;
-        var indispo = instance.data.indispoVehicules && instance.data.indispoVehicules[name];
-        return '<div class="ph-cp-item" data-cp-name="' + encodeURIComponent(name) + '" style="padding:8px 14px;font-size:12px;cursor:pointer;color:' + (indispo ? '#94A3B8' : '#1E293B') + ';display:flex;align-items:center;gap:6px;border-bottom:1px solid #F8FAFC;' + (isCurrent ? 'background:#F8FAFC;' : '') + '">'
-          + EMOJIS.vehicule + ' <span style="flex:1;' + (indispo ? 'text-decoration:line-through;' : '') + '">' + name + '</span>'
+        var ind = indispoInfo(name);
+        return '<div class="ph-cp-item" data-cp-name="' + encodeURIComponent(name) + '" style="padding:8px 14px;font-size:12px;cursor:pointer;color:' + (ind && ind.full ? '#94A3B8' : '#1E293B') + ';display:flex;align-items:center;gap:6px;border-bottom:1px solid #F8FAFC;' + (ind ? 'flex-wrap:wrap;' : '') + (isCurrent ? 'background:#F8FAFC;' : '') + '">'
+          + EMOJIS.vehicule + ' <span style="flex:1;">' + indispoName(name, ind) + '</span>' + indispoPill(ind)
           + (isCurrent ? '<span style="font-size:10px;color:#10B981;">✓</span>' : '')
           + '</div>';
       }).join('');
@@ -802,6 +802,38 @@ function(instance, context) {
   // ============================================================
   // RENDER
   // ============================================================
+  // ============================================================
+  // INDISPONIBILITÉS VÉHICULES (map calculée par update4.js)
+  // ============================================================
+  var INDISPO_FULL_STYLE = 'color:#94A3B8;background:#F1F5F9;border:1px solid #94A3B8 !important;';
+  var INDISPO_PART_STYLE = 'color:#9A3412;background:#FFF7ED;border:1px solid #FB923C !important;';
+  function indispoInfo(name) {
+    return (instance.data.indispoVehicules && instance.data.indispoVehicules[name]) || null;
+  }
+  // Nom barré seulement si indisponible toute la journée (la pastille reste lisible)
+  function indispoName(label, ind) {
+    return ind && ind.full ? '<span style="text-decoration:line-through;">' + label + '</span>' : label;
+  }
+  function indispoEsc(v) {
+    return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function indispoBadge(cls, text, bg, color, cut) {
+    return ' <span class="' + cls + '" style="display:inline-block;font-size:9px;font-weight:700;line-height:14px;padding:0 4px;border-radius:3px;white-space:nowrap;'
+      + (cut ? 'max-width:min(160px,100%);overflow:hidden;text-overflow:ellipsis;vertical-align:middle;' : '')
+      + 'color:' + color + ';background:' + bg + ';">' + indispoEsc(text) + '</span>';
+  }
+  // Heures d'indisponibilité, intitulé(s), puis interventions sur véhicule disponible (bleu)
+  function indispoPill(ind) {
+    if (!ind) return '';
+    var html = '';
+    if (ind.label) {
+      html += indispoBadge('ph-indispo-pill', ind.label, ind.full ? '#64748B' : '#EA580C', '#fff');
+      if (ind.titre) html += indispoBadge('ph-indispo-titre', ind.titre, ind.full ? '#E2E8F0' : '#FFEDD5', ind.full ? '#475569' : '#9A3412', true);
+    }
+    ind.info.forEach(function(t) { html += indispoBadge('ph-intervention-pill', '🔧 ' + t, '#3B82F6', '#fff', true); });
+    return html;
+  }
+
   function render() {
     var s   = instance.data.state;
     var cnt = instance.data.container;
@@ -850,7 +882,10 @@ function(instance, context) {
         ? '<span class="ph-tag-com" data-tip="Commentaire · ' + atelierComment.replace(/"/g, '&quot;') + '">💬</span>'
         : '';
       var style = 'color:' + colorMain + ';background:' + colorBg + ';border:' + border + ';' + (extraStyle || '');
-      return '<span class="ph-tag" style="' + style + '" ' + dragAttrs + '>' + badge + name + (extraHtml || '') + tt + ar + com + rm + '</span>';
+      var ind = type === 'vehicule' ? indispoInfo(name) : null;
+      if (ind && ind.label) style += ind.full ? INDISPO_FULL_STYLE : INDISPO_PART_STYLE;
+      if (ind) style += 'flex-wrap:wrap;max-width:100%;';
+      return '<span class="ph-tag" style="' + style + '" ' + dragAttrs + '>' + badge + indispoName(name, ind) + indispoPill(ind) + (extraHtml || '') + tt + ar + com + rm + '</span>';
     }
 
     function makeDragAttrs(type, name, poolKey, zone, row, col, origPool) {
@@ -876,9 +911,7 @@ function(instance, context) {
 
     function poolTag(name, type, colorMain, colorBg, poolKey) {
       var da = makeDragAttrs(type, name, poolKey, null, null, null);
-      var indispo = type === 'vehicule' && instance.data.indispoVehicules && instance.data.indispoVehicules[name];
-      var extra = indispo ? 'color:#94A3B8;background:#F1F5F9;border:1px solid #94A3B8 !important;text-decoration:line-through;' : '';
-      return tag(name, type, colorMain, colorBg, da, false, '', extra, true);
+      return tag(name, type, colorMain, colorBg, da, false, '', '', true);
     }
 
     function dropZoneHtml(items, colorMain, colorBg, placeholder, _flexVal, dvColor, zone, col, rowId) {
@@ -889,9 +922,8 @@ function(instance, context) {
             var tc = it.type === 'soustraitant' ? C.soustraitant : (C[it.type] || { main: colorMain, bg: colorBg });
             var da = makeDragAttrs(it.type, it.name, null, zone, rowId, col, it.origPool || null);
             var ra = makeRmAttrs(it.type, it.name, zone, rowId, col, it.origPool || null);
-            var indispoVeh  = it.type === 'vehicule' && instance.data.indispoVehicules && instance.data.indispoVehicules[it.name];
             var archivedVeh = it.type === 'vehicule' && instance.data.archivedVehicules && instance.data.archivedVehicules[it.name];
-            var extra = (indispoVeh || archivedVeh) ? 'color:#94A3B8;background:#F1F5F9;border:1px solid #94A3B8 !important;text-decoration:line-through;' : '';
+            var extra = archivedVeh ? 'color:#94A3B8;background:#F1F5F9;border:1px solid #94A3B8 !important;text-decoration:line-through;' : '';
             var atelierCom = null;
             if (it.type === 'chantier' && (zone === 'atelier' || zone === 'transport') && instance.data.atelierChantierCommentMap) {
               var typeMap = instance.data.atelierChantierCommentMap[it.origPool];
@@ -979,10 +1011,9 @@ function(instance, context) {
         ? items.filter(function(n) { return n.toLowerCase().indexOf(searchVal.toLowerCase()) !== -1; })
         : items;
       var tagsHtml = filteredItems.map(function(n) {
-        var indispo  = type === 'vehicule' && instance.data.indispoVehicules  && instance.data.indispoVehicules[n];
         var archived = type === 'vehicule' && instance.data.archivedVehicules && instance.data.archivedVehicules[n];
         var tagEl = poolTag(n, type, colorMain, colorBg, poolKey);
-        if (indispo || archived) {
+        if (archived) {
           tagEl = tagEl.replace('class="ph-tag"', 'class="ph-tag" style="background:#F1F5F9;color:#94A3B8;border-color:#CBD5E1;text-decoration:line-through;"');
         } else if (type === 'chantier') {
           var chefTipPool = chefTooltip(n);
@@ -1398,7 +1429,7 @@ function(instance, context) {
       var vehSec = vehName
         ? '<div class="ph-tv-ch-card-sec ph-tv-ch-card-sec-veh">'
           + '<span class="ph-tv-ch-card-lbl">' + LABELS.emojis.vehicule + '</span>'
-          + '<span class="ph-tv-ch-veh-name">' + vehDisplayHtml + '</span>'
+          + '<span class="ph-tv-ch-veh-name">' + indispoName(vehDisplayHtml, indispoInfo(vehName)) + indispoPill(indispoInfo(vehName)) + '</span>'
           + '</div>' : '';
 
       var allEquipe = equipiers.concat(soustraitants);
@@ -1453,7 +1484,8 @@ function(instance, context) {
         var vehLabelCpt  = numIntCpt
           ? locPrefixCpt + esc(numIntCpt) + (condNameCpt ? ' - ' + esc(condNameCpt) : '')
           : locPrefixCpt + esc(vehName);
-        parts.push('<span class="ph-tv-cpt-veh">' + EMOJIS.vehicule + ' ' + vehLabelCpt + '</span>');
+        var indCpt = indispoInfo(vehName);
+        parts.push('<span class="ph-tv-cpt-veh">' + EMOJIS.vehicule + ' ' + indispoName(vehLabelCpt, indCpt) + indispoPill(indCpt) + '</span>');
       }
       if (equipiers.length) parts.push(equipiers.map(function(n) { return dvTag(n, C.equipier.main, C.equipier.bg); }).join(' '));
       if (stts.length)      parts.push(stts.map(function(n) { return dvTag(n, C.soustraitant.main, C.soustraitant.bg); }).join(' '));
@@ -2465,7 +2497,7 @@ function(instance, context) {
 
     // Navigation date
     if (e.target.closest('.ph-date-prev')) {
-      st.date = new Date(st.date.getTime() - 86400000);
+      st.date = shiftDay(st.date, -1);
       instance.data.equipierSearch = '';
       showLoader();
       instance.publishState('selected_date', st.date);
@@ -2473,7 +2505,7 @@ function(instance, context) {
       return;
     }
     if (e.target.closest('.ph-date-next')) {
-      st.date = new Date(st.date.getTime() + 86400000);
+      st.date = shiftDay(st.date, 1);
       instance.data.equipierSearch = '';
       showLoader();
       instance.publishState('selected_date', st.date);
@@ -2486,13 +2518,23 @@ function(instance, context) {
   // ============================================================
   // HELPERS STATE
   // ============================================================
+  // Décale d'un nombre de jours calendaires et retourne toujours minuit local
+  // (pas de +24h en ms : un jour de changement d'heure dure 23h ou 25h)
+  function shiftDay(date, delta) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta, 0, 0, 0, 0);
+  }
+
   function zoneLabel(zone) {
     var map = instance.data.zoneTypeMap || {};
     return map[zone] || null;
   }
 
   function getOrCreateAbsenceRowId(motif) {
-    if (!instance.data.absenceRowIdMap) instance.data.absenceRowIdMap = {};
+    var day = instance.data.state.date ? instance.data.state.date.getTime() : 0;
+    if (!instance.data.absenceRowIdMap || instance.data.absenceRowIdDay !== day) {
+      instance.data.absenceRowIdMap = {};
+      instance.data.absenceRowIdDay = day;
+    }
     if (!instance.data.absenceRowIdMap[motif]) {
       instance.data.absenceRowIdMap[motif] = genRowId();
     }
@@ -2716,6 +2758,13 @@ function(instance, context) {
       return '<span style="display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;border:1px solid ' + color + ';color:' + color + ';margin:1px;">' + name + '</span>';
     }
 
+    function indispoPrint(ind) {
+      if (!ind) return '';
+      function cut(t) { return ' <span style="display:inline-block;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;">' + indispoEsc(t) + '</span>'; }
+      return (ind.label ? ' <b>' + ind.label + '</b>' + (ind.titre ? cut(ind.titre) : '') : '')
+        + ind.info.map(function(t) { return cut('🔧 ' + t); }).join('');
+    }
+
     function vehCondPrint(vehName, conducteur) {
       if (!vehName) return '—';
       var locMap      = instance.data.vehiculeLocMap || {};
@@ -2725,11 +2774,12 @@ function(instance, context) {
       var label       = numInt
         ? locPfx + numInt + (condName ? ' - ' + condName : '')
         : locPfx + vehName;
-      var isIndispo   = !!(instance.data.indispoVehicules  && instance.data.indispoVehicules[vehName]);
+      var ind         = indispoInfo(vehName);
       var isArchived  = !!(instance.data.archivedVehicules && instance.data.archivedVehicules[vehName]);
       var badge       = isArchived ? ' <span style="font-size:9px;font-weight:700;color:#64748B;background:#F1F5F9;border:1px solid #94A3B8;border-radius:3px;padding:0 3px;">AR</span>' : '';
-      var extraStyle  = (isIndispo || isArchived) ? 'text-decoration:line-through;color:#94A3B8;border-color:#94A3B8;' : '';
-      return '<span style="display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;border:1px solid ' + PRINT_COLORS.vehicule + ';color:' + PRINT_COLORS.vehicule + ';margin:1px;' + extraStyle + '">' + label + badge + '</span>';
+      var extraStyle  = isArchived ? 'text-decoration:line-through;color:#94A3B8;border-color:#94A3B8;'
+        : (ind && ind.label ? (ind.full ? 'color:#94A3B8;border-color:#94A3B8;' : 'color:#9A3412;border-color:#EA580C;') : '');
+      return '<span style="display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;border:1px solid ' + PRINT_COLORS.vehicule + ';color:' + PRINT_COLORS.vehicule + ';margin:1px;' + extraStyle + '">' + indispoName(label, ind) + indispoPrint(ind) + badge + '</span>';
     }
 
     function rowsHtml(rows, zoneName) {
@@ -2844,27 +2894,34 @@ function(instance, context) {
     return map;
   }());
 
-  // Même pattern que v3 : getBoundingClientRect au moment de l'initialize
-  // Le canvas est déjà positionné par Bubble quand initialize s'exécute
-  var cachedCanvasTop = null;
-
+  // Hauteur = viewport - position du canvas. Recalculée à chaque fois (pas de cache) :
+  // au chargement, Bubble repositionne/réécrit la hauteur du canvas après l'initialize.
   function setCanvasHeight() {
-    if (cachedCanvasTop === null) {
-      cachedCanvasTop = instance.canvas[0].getBoundingClientRect().top;
-    }
-    var h = Math.floor(window.innerHeight - cachedCanvasTop - 16);
-    if (h > 100) { instance.canvas[0].style.height = h + 'px'; }
+    var el = instance.canvas[0];
+    if (!el || !el.offsetParent) { return; } // caché → on réessaiera plus tard
+    var top = el.getBoundingClientRect().top + (window.scrollY || 0);
+    var h = Math.floor(window.innerHeight - top - 16);
+    if (h > 100 && Math.abs(el.offsetHeight - h) > 1) { el.style.height = h + 'px'; }
   }
+  instance.data.fitHeight = setCanvasHeight;
 
-  window.addEventListener('resize', function() {
-    // Sur resize, recalculer car le viewport change
-    cachedCanvasTop = instance.canvas[0].getBoundingClientRect().top;
-    setCanvasHeight();
+  window.addEventListener('resize', setCanvasHeight);
+  window.addEventListener('pageshow', setCanvasHeight);
+  document.addEventListener('visibilitychange', function() {
+    if (!document.hidden) { requestAnimationFrame(setCanvasHeight); }
   });
 
-  // Appel immédiat + RAF comme filet de sécurité (identique à v3)
+  // Si Bubble réécrit la hauteur du canvas (ou de son parent), on la réimpose
+  if (typeof ResizeObserver === 'function') {
+    var heightRO = new ResizeObserver(function() { requestAnimationFrame(setCanvasHeight); });
+    heightRO.observe(instance.canvas[0]);
+    if (instance.canvas[0].parentElement) { heightRO.observe(instance.canvas[0].parentElement); }
+  }
+
+  // Appel immédiat + filets de sécurité pendant le chargement de la page
   setCanvasHeight();
   requestAnimationFrame(setCanvasHeight);
+  [300, 1000, 2500].forEach(function(ms) { setTimeout(setCanvasHeight, ms); });
 
   instance.data.render = function() {
     if (instance.data.isDisplay) {

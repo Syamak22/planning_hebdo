@@ -1,15 +1,21 @@
 # Bubble Web Plugin — Règles pour Claude
 
+**Au démarrage de chaque conversation : lire `dev/DECISIONS.md` (état du plugin, décisions) puis le dernier journal de `dev/journal/` (lui seul). Appliquer `dev/METHODE-TRAVAIL.md` : maquettes validées avant de coder, tests Chrome headless verts + captures regardées avant de livrer.**
+
 ## Documentation détaillée (sous-docs)
 
-| Fichier | Contenu |
-|---|---|
-| [docs/bubble-api.md](docs/bubble-api.md) | API complète : instance, properties, context, properties.bubble |
-| [docs/patterns.md](docs/patterns.md) | Patterns : update.js, hash check, readList, buildMap, CSS vars, initialize.js |
-| [docs/code-samples.md](docs/code-samples.md) | Exemples complets : initialize, update, preview, style, actions |
-| [docs/server-actions.md](docs/server-actions.md) | Server-side async/await, normalisation des dates |
-| [docs/lessons-learned.md](docs/lessons-learned.md) | Leçons apprises, pièges, patterns éprouvés (planning_hebdo) |
-| [docs/libraries.md](docs/libraries.md) | Librairies externes : CDN, bundle React avec Vite/esbuild, intégration Bubble |
+| Fichier                                                              | Contenu                                                                                                                                                                                  |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [docs/bubble-api.md](docs/bubble-api.md)                             | API complète : instance, properties, context, properties.bubble                                                                                                                          |
+| [docs/patterns.md](docs/patterns.md)                                 | Patterns : update.js, hash check, readList, buildMap, CSS vars, initialize.js                                                                                                            |
+| [docs/code-samples.md](docs/code-samples.md)                         | Exemples complets : initialize, update, preview, style, actions                                                                                                                          |
+| [docs/server-actions.md](docs/server-actions.md)                     | Server-side async/await, normalisation des dates                                                                                                                                         |
+| [docs/lessons-learned.md](docs/lessons-learned.md)                   | Leçons apprises, pièges, patterns éprouvés (planning_hebdo)                                                                                                                              |
+| [docs/libraries.md](docs/libraries.md)                               | Librairies externes : CDN, bundle React avec Vite/esbuild, intégration Bubble                                                                                                            |
+| [dev/DECISIONS.md](dev/DECISIONS.md)                                 | **Fiche de reprise du plugin** : besoin, décisions, maquettes validées, avancement (à lire en premier)                                                                                  |
+| [dev/METHODE-TRAVAIL.md](dev/METHODE-TRAVAIL.md)                     | **Méthode de travail générique** (réutilisable pour tout plugin) : maquettes, properties ou Data API, tests Chrome headless, captures, publication, journal. À suivre pour toute modification |
+| [dev/METHODE-ECRITURE-DATA-API.md](dev/METHODE-ECRITURE-DATA-API.md) | **Écriture en base par la Data API, générique** : json_config, colonne ou data_json, diff, reprise sur échec, historique, tokens. Seulement si on choisit la Data API                  |
+| [docs/design-system.md](docs/design-system.md)                       | Design system (couleurs, typo, cartes, boutons, badges) : base des maquettes et du CSS                                                                                                   |
 
 ---
 
@@ -21,7 +27,7 @@
 - **Toujours un `instanceId` unique** dans `initialize.js` :
   ```js
   var instanceId = (Math.random() * Math.pow(2, 54)).toString(36);
-  instance.data.instanceName = 'monPlugin-' + instanceId;
+  instance.data.instanceName = "monPlugin-" + instanceId;
   ```
 - **Toujours hériter la typographie du host** :
   ```css
@@ -35,6 +41,7 @@
 ## Contrats des 4 fichiers
 
 ### `initialize.js` — s'exécute une seule fois au chargement
+
 ```js
 function(instance, context) {
   // Créer le DOM, injecter le CSS, attacher les event listeners
@@ -44,6 +51,7 @@ function(instance, context) {
 ```
 
 ### `update.js` — s'exécute à chaque re-render Bubble
+
 ```js
 function(instance, properties, context) {
   // 1. Lire les properties en haut
@@ -61,9 +69,11 @@ function(instance, properties, context) {
   }
 }
 ```
+
 → Voir [docs/patterns.md](docs/patterns.md) pour la structure complète et le hash check.
 
 ### `style.css` — toutes les règles CSS
+
 ```html
 <style>
   /* Toujours scoper au nom de classe du plugin */
@@ -71,6 +81,7 @@ function(instance, properties, context) {
 ```
 
 ### `preview.js` — rendu simplifié dans l'éditeur Bubble
+
 ```js
 function(instance, properties) {
   $(instance.canvas).empty().append('<div>Preview HTML ici</div>');
@@ -82,38 +93,43 @@ function(instance, properties) {
 ## API essentielle
 
 ### `instance`
+
 ```js
-instance.canvas                          // div jQuery du conteneur
-instance.publishState('name', value)     // publie un état vers Bubble
-instance.triggerEvent('event_name')      // déclenche un event Bubble
-instance.data.maVariable                 // stockage persistant entre initialize et update
+instance.canvas; // div jQuery du conteneur
+instance.publishState("name", value); // publie un état vers Bubble
+instance.triggerEvent("event_name"); // déclenche un event Bubble
+instance.data.maVariable; // stockage persistant entre initialize et update
 ```
 
 ### `properties`
+
 ```js
-properties.ma_property    // valeur directe (String, Number, Date, Boolean)
-properties.data_type      // list object → .length() et .get(start, count)
-properties.bubble         // propriétés visuelles Bubble (voir docs/bubble-api.md)
+properties.ma_property; // valeur directe (String, Number, Date, Boolean)
+properties.data_type; // list object → .length() et .get(start, count)
+properties.bubble; // propriétés visuelles Bubble (voir docs/bubble-api.md)
 ```
 
 ### Objets Bubble
+
 ```js
 // List object
-var len = dataSource.length();           // synchrone en client-side
-var items = dataSource.get(0, len);      // → Array
+var len = dataSource.length(); // synchrone en client-side
+var items = dataSource.get(0, len); // → Array
 
 // Bubble object
-var id   = item.get('_id');
-var name = item.get('fieldName');
-var isObj = typeof item.get === 'function';
+var id = item.get("_id");
+var name = item.get("fieldName");
+var isObj = typeof item.get === "function";
 ```
 
 ### `context`
+
 ```js
-context.currentUser.get('email')         // utilisateur connecté
-context.uploadContent(name, base64, cb)  // upload vers Bubble Storage
-context.keys                             // clés API définies dans le plugin editor
+context.currentUser.get("email"); // utilisateur connecté
+context.uploadContent(name, base64, cb); // upload vers Bubble Storage
+context.keys; // clés API définies dans le plugin editor
 ```
+
 → API complète dans [docs/bubble-api.md](docs/bubble-api.md)
 
 ---
@@ -121,11 +137,11 @@ context.keys                             // clés API définies dans le plugin e
 ## Publier un état / déclencher un event
 
 ```js
-instance.publishState('selected_item', bubbleObj);
-instance.publishState('count', 42);
-instance.publishState('items_list', [obj1, obj2]);
+instance.publishState("selected_item", bubbleObj);
+instance.publishState("count", 42);
+instance.publishState("items_list", [obj1, obj2]);
 
-instance.triggerEvent('item_selected');
+instance.triggerEvent("item_selected");
 ```
 
 ---
@@ -134,7 +150,9 @@ instance.triggerEvent('item_selected');
 
 ```js
 function readList(dataSource) {
-  if (!dataSource || typeof dataSource.length !== 'function') { return null; }
+  if (!dataSource || typeof dataSource.length !== "function") {
+    return null;
+  }
   var len = dataSource.length();
   return len === 0 ? [] : dataSource.get(0, len);
 }
@@ -149,7 +167,10 @@ var items = readList(properties.data_type_personnel);
 
 ```js
 // Dans update.js, AVANT le hash check :
-instance.data.container.style.setProperty('--my-width', properties.width + 'px');
+instance.data.container.style.setProperty(
+  "--my-width",
+  properties.width + "px",
+);
 
 // Dans initialize.js CSS :
 // .monPlugin-${instanceId} .element { width: var(--my-width, 200px); }
@@ -161,10 +182,12 @@ instance.data.container.style.setProperty('--my-width', properties.width + 'px')
 
 ```js
 var reader = new FileReader();
-reader.onload = function() {
-  var base64 = reader.result.split('base64,')[1];
-  context.uploadContent('fichier.png', base64, function(err, url) {
-    if (!err && url) { instance.publishState('file_url', url); }
+reader.onload = function () {
+  var base64 = reader.result.split("base64,")[1];
+  context.uploadContent("fichier.png", base64, function (err, url) {
+    if (!err && url) {
+      instance.publishState("file_url", url);
+    }
   });
 };
 reader.readAsDataURL(blob);
@@ -191,3 +214,24 @@ reader.readAsDataURL(blob);
 5. **`@keyframes` globaux** → inclure `instanceId` dans le nom.
 
 → Voir [docs/lessons-learned.md](docs/lessons-learned.md) pour tous les apprentissages détaillés.
+
+---
+
+## IDE / Fausse alerte ESLint
+
+**Tous les fichiers plugin Bubble déclenchent une erreur `"Identifier expected"` à la ligne 1, col 9.** C'est une fausse alerte permanente — ne pas la corriger.
+
+**Cause :** Les fichiers commencent par `function(instance, ...) {` (fonction anonyme sans `export`). C'est la syntaxe attendue par Bubble, mais le linter TypeScript/ESLint de l'IDE ne sait pas l'interpréter sans contexte de module.
+
+Pour supprimer le faux positif localement, ajouter un `.eslintignore` ou un `jsconfig.json` avec `"checkJs": false`.
+
+---
+
+## Compact de session
+
+Quand je demande /compact, résume avec cette structure :
+
+- Objectif de la session
+- Tentatives ratées et pourquoi
+- Ce qui a fonctionné
+- Prochaines étapes
